@@ -1,0 +1,9 @@
+# Nugget Y1 Software Manifest
+name=MyLauncher
+name_ko=MyLauncher
+id=mylunch
+version=1.0.0
+exec=mylunch
+icon=APP_ICN.PNG
+description=Stock Innioasis Y1/Y2 launcher replica
+description_ko=이노아시스 Y1/Y2 순정 런처 포트
