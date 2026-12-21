@@ -1491,6 +1491,21 @@ static void enter_usb_mode(void)
     g_last_activity_ms = now_ms();
 }
 
+static void reload_inni_theme(void)
+{
+    g_theme_count = inni_theme_scan(g_theme_list, INNI_THEME_MAX);
+    char saved_theme[256] = "";
+    if (inni_theme_load_saved_choice(saved_theme, sizeof(saved_theme)) &&
+        inni_theme_load(saved_theme, &g_inni_theme)) {
+        inni_theme_apply(&g_inni_theme, g_screen == SCR_HOME);
+    } else if (inni_theme_load("/mnt/sdcard/.mylunch/InnioasisTheme/Classic", &g_inni_theme) ||
+               inni_theme_load("/mnt/sdcard/.mylunch/themes/Classic", &g_inni_theme) ||
+               inni_theme_load("/mnt/sdcard/Themes/Classic", &g_inni_theme) ||
+               inni_theme_load("./InnioasisTheme/Classic", &g_inni_theme)) {
+        inni_theme_apply(&g_inni_theme, g_screen == SCR_HOME);
+    }
+}
+
 static void exit_usb_mode(bool to_charge_only)
 {
     if (!g_usb_active) return;
@@ -1499,6 +1514,7 @@ static void exit_usb_mode(bool to_charge_only)
     g_usb_charge_only = to_charge_only;
     y1_usb_sync_clock_from_sdcard();
     reload_library();
+    reload_inni_theme();
     apply_base_low_power();
     g_last_activity_ms = now_ms();
     if (to_charge_only)
@@ -5015,7 +5031,8 @@ int main(void)
         if (inni_theme_load_saved_choice(saved_theme, sizeof(saved_theme)) &&
             inni_theme_load(saved_theme, &g_inni_theme)) {
             inni_theme_apply(&g_inni_theme, true);
-        } else if (inni_theme_load("/mnt/sdcard/.mylunch/themes/Classic", &g_inni_theme) ||
+        } else if (inni_theme_load("/mnt/sdcard/.mylunch/InnioasisTheme/Classic", &g_inni_theme) ||
+                   inni_theme_load("/mnt/sdcard/.mylunch/themes/Classic", &g_inni_theme) ||
                    inni_theme_load("/mnt/sdcard/Themes/Classic", &g_inni_theme) ||
                    inni_theme_load("./InnioasisTheme/Classic", &g_inni_theme)) {
             inni_theme_apply(&g_inni_theme, true);
