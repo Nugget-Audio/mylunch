@@ -273,14 +273,10 @@ int inni_theme_scan(struct inni_theme_entry *out, int max_count)
 {
     if (!out || max_count <= 0) return 0;
     int count = 0;
-    memset(&out[0], 0, sizeof(out[0]));
-    snprintf(out[0].name, sizeof(out[0].name), "Stock (Default)");
-    snprintf(out[0].author, sizeof(out[0].author), "Innioasis");
-    out[0].dir_path[0] = '\0';
-    count = 1;
 
-    scan_dir_into("/mnt/sdcard/Themes", out, &count, max_count);
     scan_dir_into("/mnt/sdcard/.mylunch/themes", out, &count, max_count);
+    scan_dir_into("/mnt/sdcard/Themes", out, &count, max_count);
+    scan_dir_into("./InnioasisTheme", out, &count, max_count);
     return count;
 }
 

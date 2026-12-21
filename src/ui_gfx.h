@@ -81,6 +81,7 @@ void gfx_present(void);
 
 void gfx_fill_rect(int x, int y, int w, int h, uint32_t color);
 void gfx_blit_argb_scaled(int dx, int dy, int dw, int dh, const uint32_t *argb, int sw, int sh);
+void gfx_blit_argb_3slice_h(int dx, int dy, int dw, int dh, const uint32_t *argb, int sw, int sh);
 void gfx_blit_rgb565_tilt_reflect(int dx, int dy, int dw, int dh, const uint16_t *rgb565, int sw, int sh);
 void gfx_blit_rgb565_coverflow(int dx, int dy, int dw, int dh, const uint16_t *rgb565, int sw, int sh, float tilt, int darken_pct);
 void gfx_fill_round_rect(int x, int y, int w, int h, int r, uint32_t color);

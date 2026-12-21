@@ -40,6 +40,8 @@ stage: $(TARGET)
 	cp $(TARGET) $(STAGE_DIR)/.mylunch/mylunch
 	cp assets/fonts/*.ttf $(STAGE_DIR)/.mylunch/fonts/
 	cp assets/icons/*.svg $(STAGE_DIR)/.mylunch/icons/
+	mkdir -p $(STAGE_DIR)/.mylunch/themes
+	cp -r InnioasisTheme/* $(STAGE_DIR)/.mylunch/themes/
 	cp assets/APP_MANIFEST.NUG $(STAGE_DIR)/.mylunch/APP_MANIFEST.NUG
 	cp assets/APP_ICN.PNG $(STAGE_DIR)/.mylunch/APP_ICN.PNG
 

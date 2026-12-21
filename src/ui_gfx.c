@@ -419,6 +419,58 @@ void gfx_set_text_shadow(bool enabled)
     g_text_shadow = false;
 }
 
+void gfx_blit_argb_3slice_h(int dx, int dy, int dw, int dh, const uint32_t *argb, int sw, int sh)
+{
+    if (!argb || dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
+    /* Keep left 12% and right 24% caps at native aspect ratio so corner brackets & embedded chevrons never stretch */
+    int sl = sw / 8;
+    int sr = sw / 4;
+    if (sl + sr >= sw - 2) {
+        gfx_blit_argb_scaled(dx, dy, dw, dh, argb, sw, sh);
+        return;
+    }
+    int dl = (sl * dh + sh / 2) / sh;
+    int dr = (sr * dh + sh / 2) / sh;
+    if (dl + dr >= dw - 2) {
+        gfx_blit_argb_scaled(dx, dy, dw, dh, argb, sw, sh);
+        return;
+    }
+    int dm = dw - dl - dr;
+    int sm = sw - sl - sr;
+    for (int row = 0; row < dh; row++) {
+        int py = dy + row;
+        if (py < g_clip_y0 || py >= g_clip_y1) continue;
+        int sy = (row * sh) / dh;
+        if (sy >= sh) sy = sh - 1;
+        const uint32_t *srow = argb + sy * sw;
+        for (int col = 0; col < dw; col++) {
+            int px = dx + col;
+            if (px < g_clip_x0 || px >= g_clip_x1) continue;
+            int sx;
+            if (col < dl)
+                sx = (col * sl) / dl;
+            else if (col >= dl + dm)
+                sx = (sw - sr) + ((col - dl - dm) * sr) / dr;
+            else
+                sx = sl + ((col - dl) * sm) / dm;
+            if (sx >= sw) sx = sw - 1;
+            uint32_t c = srow[sx];
+            uint8_t a = (uint8_t)(c >> 24);
+            if (a == 0) continue;
+            if (a == 255) {
+                fb[py * UI_W + px] = c;
+            } else {
+                uint32_t dst = fb[py * UI_W + px];
+                uint32_t inv = 255U - a;
+                uint32_t r = ((((c >> 16) & 0xFFU) * a) + (((dst >> 16) & 0xFFU) * inv)) >> 8;
+                uint32_t g = ((((c >> 8) & 0xFFU) * a) + (((dst >> 8) & 0xFFU) * inv)) >> 8;
+                uint32_t b = (((c & 0xFFU) * a) + ((dst & 0xFFU) * inv)) >> 8;
+                fb[py * UI_W + px] = 0xFF000000U | (r << 16) | (g << 8) | b;
+            }
+        }
+    }
+}
+
 void gfx_blit_argb_scaled(int dx, int dy, int dw, int dh, const uint32_t *argb, int sw, int sh)
 {
     if (!argb || dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
@@ -1673,7 +1725,6 @@ void gfx_draw_scrollbar(int x, int y, int h, float scroll_pos, int visible_items
 {
     if (total_items <= visible_items || h < 20) return;
     int track_w = 6;
-    gfx_fill_round_rect(x, y, track_w, h, 3, COL_SURFACE_HI);
     float ratio = (float)visible_items / (float)total_items;
     int thumb_h = (int)(h * ratio);
     if (thumb_h < 22) thumb_h = 22;
