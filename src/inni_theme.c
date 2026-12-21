@@ -274,6 +274,7 @@ int inni_theme_scan(struct inni_theme_entry *out, int max_count)
     if (!out || max_count <= 0) return 0;
     int count = 0;
 
+    scan_dir_into("/mnt/sdcard/.mylunch/InnioasisTheme", out, &count, max_count);
     scan_dir_into("/mnt/sdcard/.mylunch/themes", out, &count, max_count);
     scan_dir_into("/mnt/sdcard/Themes", out, &count, max_count);
     scan_dir_into("./InnioasisTheme", out, &count, max_count);
