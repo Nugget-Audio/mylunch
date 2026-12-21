@@ -326,13 +326,13 @@ bool inni_theme_load(const char *theme_dir, struct inni_theme_active *out)
         if (json_get_string(s, e, "theme", mask_rel, sizeof(mask_rel)))
             load_theme_asset_img(theme_dir, mask_rel, &out->home_icons[15]);
 
-        /* Load settingConfig icons for split-pane Settings right preview */
-        static const char * const k_set_keys[12] = {
-            "brightness", "categorySystem", "wallpaper", "theme",
+        /* Load settingConfig icons for split-pane Settings right preview (0..8) */
+        static const char * const k_set_keys[9] = {
+            "brightness", "bluetooth", "wallpaper", "theme",
             "shuffleOn", "repeatAll", "language", "categorySystem",
-            "categoryDisplay", "categoryDisplay", "categoryDisplay", "shutdown"
+            "shutdown"
         };
-        for (int i = 0; i < 12; i++) {
+        for (int i = 0; i < 9; i++) {
             mask_rel[0] = '\0';
             if (json_get_string(s, e, k_set_keys[i], mask_rel, sizeof(mask_rel)))
                 load_theme_asset_img(theme_dir, mask_rel, &out->setting_icons[i]);
@@ -421,12 +421,13 @@ bool inni_theme_load(const char *theme_dir, struct inni_theme_active *out)
     }
 
     if (json_find_object(json, jend, "homePageConfig", &s, &e)) {
-        /* Map to Stock 9-item k_home_items[0..8] */
-        static const char * const k_map[9] = {
+        /* Map directly to 11-item k_home_items[0..10] */
+        static const char * const k_map[11] = {
             "nowPlaying", "music", "video", "photos",
-            "fm", "bluetooth", "audiobooks", "settings", "shuffleQuick"
+            "fm", "bluetooth", "voiceRecorder", "audiobooks",
+            "ebook", "settings", "shuffleQuick"
         };
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < 11; i++) {
             val[0] = '\0';
             if (json_get_string(s, e, k_map[i], val, sizeof(val)))
                 load_theme_asset_img(theme_dir, val, &out->home_icons[i]);

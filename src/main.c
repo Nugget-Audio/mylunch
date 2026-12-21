@@ -1963,20 +1963,12 @@ static void render_home(const struct player_status *st, int ox)
     /* Right Pane (iv_now): theme homePageConfig icon, or icon card / live album art */
     if (!g_wp_album_art) {
         int rx = 278 + ox, ry = 86, rsz = 180;
-        int ti = (g_home_sel <= 6) ? g_home_sel
-               : (g_home_sel == 9) ? 7
-               : (g_home_sel == 10) ? 8
-               : -1;
-        if (g_inni_theme.loaded && ti >= 0 && ti < INNI_HOME_ICON_MAX &&
-            g_inni_theme.home_icons[ti].argb) {
+        if (g_inni_theme.loaded && g_home_sel >= 0 && g_home_sel < INNI_HOME_ICON_MAX &&
+            g_inni_theme.home_icons[g_home_sel].argb) {
             gfx_blit_argb_scaled(rx, ry, rsz, rsz,
-                                 g_inni_theme.home_icons[ti].argb,
-                                 g_inni_theme.home_icons[ti].w,
-                                 g_inni_theme.home_icons[ti].h);
-        } else if (g_home_sel == 7 || g_home_sel == 8) {
-            const char *sel_ic = k_home_items[g_home_sel].icon;
-            gfx_fill_round_rect(rx, ry, rsz, rsz, 24, COL_SURFACE);
-            gfx_draw_icon(sel_ic, rx + (rsz - 84) / 2, ry + (rsz - 84) / 2, 84, COL_ACCENT);
+                                 g_inni_theme.home_icons[g_home_sel].argb,
+                                 g_inni_theme.home_icons[g_home_sel].w,
+                                 g_inni_theme.home_icons[g_home_sel].h);
         } else {
             const struct art_bitmap *art = NULL;
             if (st->has_track && st->track_idx >= 0 && st->track_idx < g_db.track_count)
@@ -2146,7 +2138,7 @@ static int current_list_count(void)
         return st.queue_len;
     }
     if (g_screen == SCR_SETTINGS) return NUM_SETTINGS_ITEMS;
-    if (g_screen == SCR_MUSIC_MENU) return 9;
+    if (g_screen == SCR_MUSIC_MENU) return 7;
     if (g_screen == SCR_BOOKS) return g_book_count;
     if (g_screen == SCR_THEMES) return g_theme_count + 4;
     if (g_screen == SCR_ADVANCED_SETTINGS) return NUM_ADVANCED_ITEMS;
@@ -2422,14 +2414,14 @@ static void render_list_screen(const struct player_status *st, int ox)
             else if (we->is_dir)
                 gfx_draw_icon("chevron-right", x + w - 36, y + 22, 24, COL_TEXT);
         } else if (g_screen == SCR_MUSIC_MENU) {
-            static const char * const m_en[9] = {
-                "All songs", "Playlists", "Artists", "Albums", "Cover Flow", "Ratings", "Search", "Audiobooks", "Books"
+            static const char * const m_en[7] = {
+                "All songs", "Playlists", "Artists", "Albums", "Cover Flow", "Ratings", "Search"
             };
-            static const char * const m_ko[9] = {
-                "모든 노래", "재생목록", "가수별", "앨범별", "커버 플로우", "별점", "검색", "오디오북", "전자책"
+            static const char * const m_ko[7] = {
+                "모든 노래", "재생목록", "가수별", "앨범별", "커버 플로우", "별점", "검색"
             };
-            static const char * const m_zh[9] = {
-                "所有歌曲", "播放列表", "艺术家", "专辑", "封面流", "评分", "搜索", "有声书", "电子书"
+            static const char * const m_zh[7] = {
+                "所有歌曲", "播放列表", "艺术家", "专辑", "封面流", "评分", "搜索"
             };
             uint32_t fg = sel ? COL_SEL_TEXT : COL_TEXT;
             const char *mlbl = (g_lang == 2) ? m_zh[idx] : TR(m_en[idx], m_ko[idx]);
@@ -4457,11 +4449,6 @@ static void handle_short_select(const struct player_status *st)
             g_search_anim = y1_a11y_reduce_motion() ? 1.0f : 0.0f;
             hime_reset(&g_search_ime);
             push_screen(SCR_SEARCH);
-        } else if (g_list_sel == 7) {
-            open_audiobooks();
-        } else if (g_list_sel == 8) {
-            book_scan();
-            push_screen(SCR_BOOKS);
         }
     } else if (g_screen == SCR_BOOKS) {
         if (book_open(g_list_sel, 42))
