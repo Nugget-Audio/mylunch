@@ -44,6 +44,8 @@ struct inni_theme_active {
     uint32_t progress_bg_col;
     bool     has_status_bg_col;
     uint32_t status_bg_col;
+    bool     has_status_text_col;
+    uint32_t status_text_col;
     bool     has_dialog_bg_col;
     uint32_t dialog_bg_col;
     bool     has_dialog_text_col;

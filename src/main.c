@@ -25,8 +25,8 @@
 #include <pthread.h>
 
 #define SHARED_CONF_PATH "/mnt/sdcard/.system/configapp/settings.conf"
-#define MEUI_CONF_PATH   "/mnt/sdcard/.meui/meui.conf"
-#define RESUME_CONF_PATH "/mnt/sdcard/.meui/resume.conf"
+#define MEUI_CONF_PATH   "/mnt/sdcard/.mylunch/mylunch.conf"
+#define RESUME_CONF_PATH "/mnt/sdcard/.mylunch/resume.conf"
 #define SAFE_VOL_LIMIT   60  /* 60 dB real in-ear safe threshold */
 
 enum screen_id {
@@ -1008,6 +1008,12 @@ static void load_prefs(void)
                 else if (strcmp(k, "screen_off_media_keys") == 0) g_screen_off_media_keys = (v != 0) ? 1 : 0;
                 else if (strcmp(k, "safe_vol") == 0) g_safe_vol_enabled = v ? 1 : 0;
                 else if (strcmp(k, "wp_album_art") == 0) g_wp_album_art = v ? 1 : 0;
+                else if (strcmp(k, "lang") == 0 && v >= 0 && v <= 2) g_lang = v;
+                else if (strcmp(k, "brightness") == 0 && v >= 5 && v <= 100) g_brightness = v;
+                else if (strcmp(k, "np_info_boxes") == 0) g_np_info_boxes = (v != 0);
+                else if (strcmp(k, "menu_blur") == 0) g_menu_blur = (v != 0);
+                else if (strcmp(k, "cover_tilt_reflect") == 0) g_cover_tilt_reflect = (v != 0);
+                else if (strcmp(k, "topbar_bg") == 0) g_topbar_bg = (v != 0);
             }
         }
         fclose(f);
@@ -1018,12 +1024,14 @@ static void load_prefs(void)
 
 static void save_meui_prefs(void)
 {
-    mkdir("/mnt/sdcard/.meui", 0777);
+    mkdir("/mnt/sdcard/.mylunch", 0777);
     FILE *f = fopen(MEUI_CONF_PATH, "w");
     if (!f) return;
-    fprintf(f, "vol_step=%d\nseek_sec=%d\nuse_ipod_db=%d\nscreen_timeout=%d\nsafe_vol=%d\nwp_album_art=%d\nhold_mode=%d\nscreen_off_media_keys=%d\n",
-            g_vol_step, g_seek_sec, g_use_ipod_db, g_screen_timeout_sec, g_safe_vol_enabled, g_wp_album_art, g_hold_enabled, g_screen_off_media_keys);
+    fprintf(f, "vol_step=%d\nseek_sec=%d\nuse_ipod_db=%d\nscreen_timeout=%d\nsafe_vol=%d\nwp_album_art=%d\nhold_mode=%d\nscreen_off_media_keys=%d\nlang=%d\nbrightness=%d\nnp_info_boxes=%d\nmenu_blur=%d\ncover_tilt_reflect=%d\ntopbar_bg=%d\n",
+            g_vol_step, g_seek_sec, g_use_ipod_db, g_screen_timeout_sec, g_safe_vol_enabled, g_wp_album_art, g_hold_enabled, g_screen_off_media_keys,
+            g_lang, g_brightness, g_np_info_boxes ? 1 : 0, g_menu_blur ? 1 : 0, g_cover_tilt_reflect ? 1 : 0, g_topbar_bg ? 1 : 0);
     fclose(f);
+    sync();
 }
 
 static void save_resume_state(void)
@@ -1775,11 +1783,14 @@ static void draw_header(const char *title, const char *icon_name, const struct p
     if (g_topbar_bg)
         gfx_fill_rect(0, 0, UI_W, 44, bar_col);
 
+    uint32_t st_fg = (g_inni_theme.loaded && g_inni_theme.has_status_text_col)
+                         ? g_inni_theme.status_text_col
+                         : 0xFFFFFFFFU;
     char pct_str[16];
     snprintf(pct_str, sizeof(pct_str), "%d%%", g_cached_bat_pct);
     int pct_w = gfx_text_width(pct_str, 24.0f, UI_FONT_SEMIBOLD);
     int rx = UI_W - 12 - pct_w;
-    gfx_draw_text(rx, 11, pct_str, 24.0f, UI_FONT_SEMIBOLD, 0xFFFFFFFFU);
+    gfx_draw_text(rx, 11, pct_str, 24.0f, UI_FONT_SEMIBOLD, st_fg);
 
     int bat_idx = (g_cached_bat_pct >= 75) ? 3 : (g_cached_bat_pct >= 50) ? 2 : (g_cached_bat_pct >= 25) ? 1 : 0;
     const struct inni_theme_img *bimg = NULL;
@@ -1824,7 +1835,7 @@ static void draw_header(const char *title, const char *icon_name, const struct p
 
     int max_tw = rx - 20;
     if (max_tw < 80) max_tw = 80;
-    gfx_draw_text_ellipsize(14, 10, max_tw, title ? title : "", 26.0f, UI_FONT_SEMIBOLD, 0xFFFFFFFFU);
+    gfx_draw_text_ellipsize(14, 10, max_tw, title ? title : "", 26.0f, UI_FONT_SEMIBOLD, st_fg);
 }
 
 static void render_abc_badge(void)
@@ -1851,32 +1862,16 @@ static void render_usb_screen(void)
                               : TR_ID(STR_USB_STORAGE),
                 "usb", NULL);
 
-    gfx_fill_round_rect(18, 66, UI_W - 36, UI_H - 80, 36, COL_SURFACE);
-    gfx_stroke_round_rect(18, 66, UI_W - 36, UI_H - 80, 36, 2, COL_BORDER_HI);
-
     int badge = 92;
     int bx = (UI_W - badge) / 2;
-    int by = 92;
+    int by = 112;
     gfx_fill_round_rect(bx, by, badge, badge, 30, COL_ACCENT);
     gfx_draw_icon("usb", bx + (badge - 50) / 2, by + (badge - 50) / 2, 50, COL_ACCENT_TEXT);
 
     const char *title = g_use_ipod_db ? TR_ID(STR_IPOD_MODE_CONNECTED)
                                       : TR_ID(STR_USB_MASS_STORAGE);
-    int tw = gfx_text_width(title, 26.0f, UI_FONT_SEMIBOLD);
-    gfx_draw_text((UI_W - tw) / 2, by + badge + 18, title, 26.0f, UI_FONT_SEMIBOLD, COL_TEXT);
-
-    const char *sub = TR_ID(STR_DO_NOT_DISCONNECT_WHILE_SYNCING);
-    int sw = gfx_text_width(sub, 22.0f, UI_FONT_REGULAR);
-    gfx_draw_text((UI_W - sw) / 2, by + badge + 54, sub, 22.0f, UI_FONT_REGULAR, COL_TEXT_DIM);
-
-    const char *hint = TR_ID(STR_PRESS_ANY_BUTTON_FOR_CHARGE_ONLY);
-    int hw = gfx_text_width(hint, 19.5f, UI_FONT_SEMIBOLD);
-    int pw = hw + 36;
-    if (pw > UI_W - 60) pw = UI_W - 60;
-    int px = (UI_W - pw) / 2;
-    int py = UI_H - 68;
-    gfx_fill_round_rect(px, py, pw, 42, 21, COL_SURFACE_HI);
-    gfx_draw_text_ellipsize(px + 18, py + 10, pw - 36, hint, 19.5f, UI_FONT_SEMIBOLD, COL_TEXT);
+    int tw = gfx_text_width(title, 28.0f, UI_FONT_SEMIBOLD);
+    gfx_draw_text((UI_W - tw) / 2, by + badge + 24, title, 28.0f, UI_FONT_SEMIBOLD, COL_TEXT);
 }
 
 /* =========================================================================
@@ -1948,9 +1943,9 @@ static void render_home(const struct player_status *st, int ox)
 
         uint32_t fg = sel ? COL_SEL_TEXT : COL_TEXT;
         gfx_set_marquee_active(sel);
-        gfx_draw_text_ellipsize(lx + 10, y + 8, lw - 52,
+        gfx_draw_text_ellipsize(lx + 10, y + 3, lw - 52,
                                 (g_lang == 2 ? k_home_items[i].zh : TR(k_home_items[i].en, k_home_items[i].ko)),
-                                25.0f, sel ? UI_FONT_SEMIBOLD : UI_FONT_REGULAR, fg);
+                                34.0f, sel ? UI_FONT_SEMIBOLD : UI_FONT_REGULAR, fg);
         gfx_set_marquee_active(false);
         if (sel) {
             if (g_inni_theme.loaded && g_inni_theme.item_arrow_img.argb) {
@@ -1960,7 +1955,7 @@ static void render_home(const struct player_status *st, int ox)
     }
     gfx_reset_clip();
 
-    /* Right Pane (iv_now): theme homePageConfig icon, or icon card / live album art */
+    /* Right Pane (iv_now): theme homePageConfig icon, or live Lucide icon card (never album art) */
     if (!g_wp_album_art) {
         int rx = 278 + ox, ry = 86, rsz = 180;
         if (g_inni_theme.loaded && g_home_sel >= 0 && g_home_sel < INNI_HOME_ICON_MAX &&
@@ -1970,17 +1965,10 @@ static void render_home(const struct player_status *st, int ox)
                                  g_inni_theme.home_icons[g_home_sel].w,
                                  g_inni_theme.home_icons[g_home_sel].h);
         } else {
-            const struct art_bitmap *art = NULL;
-            if (st->has_track && st->track_idx >= 0 && st->track_idx < g_db.track_count)
-                art = album_art_get_for_track(&g_db.tracks[st->track_idx]);
-            if (art) {
-                gfx_blit_rgb565_squircle(rx, ry, rsz, rsz, 18, art->rgb565, art->w, art->h);
-            } else {
-                const char *sel_ic = (g_home_sel >= 0 && g_home_sel < NUM_HOME_ITEMS)
-                                         ? k_home_items[g_home_sel].icon : "music";
-                gfx_fill_round_rect(rx, ry, rsz, rsz, 24, COL_SURFACE);
-                gfx_draw_icon(sel_ic, rx + (rsz - 84) / 2, ry + (rsz - 84) / 2, 84, COL_ACCENT);
-            }
+            const char *sel_ic = (g_home_sel >= 0 && g_home_sel < NUM_HOME_ITEMS)
+                                     ? k_home_items[g_home_sel].icon : "music";
+            gfx_fill_round_rect(rx, ry, rsz, rsz, 24, COL_SURFACE);
+            gfx_draw_icon(sel_ic, rx + (rsz - 84) / 2, ry + (rsz - 84) / 2, 84, COL_ACCENT);
         }
     }
 }
@@ -2273,7 +2261,8 @@ static void render_list_screen(const struct player_status *st, int ox)
                               is_cur ? COL_SUCCESS : fg);
                 text_x = x + 44;
             } else {
-                const struct art_bitmap *art = album_art_get_for_track(tr);
+                bool scrolling_fast = fabsf(g_list_scroll_anim - (float)g_list_scroll) > 2.5f;
+                const struct art_bitmap *art = scrolling_fast ? NULL : album_art_get_for_track(tr);
                 if (art) {
                     gfx_blit_rgb565_squircle(x + 10, y + 7, 36, 36, 8, art->rgb565, art->w, art->h);
                 } else {
@@ -2305,7 +2294,8 @@ static void render_list_screen(const struct player_status *st, int ox)
             if ((g_screen == SCR_ALBUMS || g_screen == SCR_ARTIST_ALBUMS) &&
                 g->first_track_idx >= 0 && g->first_track_idx < g_db.track_count) {
                 const struct ipod_track *ft = &g_db.tracks[g->first_track_idx];
-                const struct art_bitmap *art = album_art_get_for_track(ft);
+                bool scrolling_fast = fabsf(g_list_scroll_anim - (float)g_list_scroll) > 2.5f;
+                const struct art_bitmap *art = scrolling_fast ? NULL : album_art_get_for_track(ft);
                 if (art) {
                     gfx_blit_rgb565_squircle(x + 10, y + 7, 36, 36, 8, art->rgb565, art->w, art->h);
                 } else {
@@ -2425,8 +2415,8 @@ static void render_list_screen(const struct player_status *st, int ox)
             };
             uint32_t fg = sel ? COL_SEL_TEXT : COL_TEXT;
             const char *mlbl = (g_lang == 2) ? m_zh[idx] : TR(m_en[idx], m_ko[idx]);
-            gfx_draw_text_ellipsize(x + 12, y + 8, w - 64, mlbl,
-                                    25.0f, sel ? UI_FONT_SEMIBOLD : UI_FONT_REGULAR, fg);
+            gfx_draw_text_ellipsize(x + 12, y + 3, w - 64, mlbl,
+                                    34.0f, sel ? UI_FONT_SEMIBOLD : UI_FONT_REGULAR, fg);
             if (sel && g_inni_theme.loaded && g_inni_theme.item_arrow_img.argb) {
                 draw_theme_arrow(x + w, y, row_h);
             }
@@ -2448,7 +2438,7 @@ static void render_list_screen(const struct player_status *st, int ox)
                 const char *tico = (idx == 0) ? "layout-grid" : (idx == 1) ? "sparkles" : (idx == 2) ? "disc-3" : "eye";
                 bool tval = (idx == 0) ? g_np_info_boxes : (idx == 1) ? g_menu_blur : (idx == 2) ? g_cover_tilt_reflect : g_topbar_bg;
                 gfx_draw_icon(tico, x + 12, y + 10, 24, fg);
-                gfx_draw_text_ellipsize(x + 44, y + 11, w - 120, lbl, 19.0f, UI_FONT_SEMIBOLD, fg);
+                gfx_draw_text_ellipsize(x + 44, y + 3, w - 120, lbl, 34.0f, UI_FONT_SEMIBOLD, fg);
                 draw_toggle_switch(SCR_THEMES, idx, x, y, w, row_h, tval, sel);
             } else {
                 int tidx = idx - 4;
@@ -2456,8 +2446,8 @@ static void render_list_screen(const struct player_status *st, int ox)
                 bool is_cur = (g_inni_theme.loaded && strcmp(g_inni_theme.dir_path, te->dir_path) == 0);
                 gfx_draw_icon("images", x + 12, y + 10, 24, fg);
                 gfx_set_marquee_active(sel);
-                gfx_draw_text_ellipsize(x + 44, y + (te->author[0] ? 4 : 11), w - 98,
-                                        te->name, 19.0f, UI_FONT_SEMIBOLD, fg);
+                gfx_draw_text_ellipsize(x + 44, y + (te->author[0] ? 0 : 3), w - 98,
+                                        te->name, 34.0f, UI_FONT_SEMIBOLD, fg);
                 gfx_set_marquee_active(false);
                 if (te->author[0])
                     gfx_draw_text_ellipsize(x + 44, y + 24, w - 98, te->author, 14.5f, UI_FONT_REGULAR, sub_fg);
@@ -2609,14 +2599,14 @@ static void render_list_screen(const struct player_status *st, int ox)
             uint32_t fg = is_danger ? COL_DANGER : (sel ? COL_SEL_TEXT : COL_TEXT);
             if (g_screen == SCR_SETTINGS) {
                 /* Split-pane Settings left list: text-only + itemRightArrow on selected */
-                gfx_draw_text_ellipsize(x + 10, y + 8, w - 52, lbl, 24.5f,
+                gfx_draw_text_ellipsize(x + 10, y + 3, w - 52, lbl, 34.0f,
                                         sel ? UI_FONT_SEMIBOLD : UI_FONT_REGULAR, fg);
                 if (sel && g_inni_theme.loaded && g_inni_theme.item_arrow_img.argb) {
                     draw_theme_arrow(x + w, y, row_h);
                 }
             } else {
                 gfx_draw_icon(sico, x + 12, y + 10, 24, fg);
-                gfx_draw_text_ellipsize(x + 44, y + 10, w - 160, lbl, 21.0f, UI_FONT_SEMIBOLD, fg);
+                gfx_draw_text_ellipsize(x + 44, y + 3, w - 160, lbl, 34.0f, UI_FONT_SEMIBOLD, fg);
                 if (is_toggle) {
                     draw_toggle_switch((int)g_screen, idx, x, y, w - 18, row_h, toggle_val, sel);
                 } else if (val[0]) {
@@ -2681,6 +2671,41 @@ static void render_list_screen(const struct player_status *st, int ox)
 /* =========================================================================
  * Now Playing Screen
  * ========================================================================= */
+static inline uint32_t contrast_fg_for(uint32_t bg)
+{
+    int r = (bg >> 16) & 0xFF, g = (bg >> 8) & 0xFF, b = bg & 0xFF;
+    int lum = (r * 299 + g * 587 + b * 114) / 1000;
+    return (lum > 145) ? 0xFF111418U : 0xFFFFFFFFU;
+}
+
+static inline uint32_t theme_dialog_bg(void)
+{
+    if (g_inni_theme.loaded && g_inni_theme.has_dialog_bg_col)
+        return g_inni_theme.dialog_bg_col | 0xFF000000U;
+    return COL_MODAL_BG | 0xFF000000U;
+}
+
+static inline uint32_t theme_dialog_title_fg(uint32_t mbg)
+{
+    if (g_inni_theme.loaded && g_inni_theme.has_dialog_text_col)
+        return g_inni_theme.dialog_text_col;
+    return contrast_fg_for(mbg);
+}
+
+static inline uint32_t theme_dialog_opt_fg(uint32_t pill_bg)
+{
+    if (g_inni_theme.loaded && g_inni_theme.has_dialog_opt_text_col)
+        return g_inni_theme.dialog_opt_text_col;
+    return contrast_fg_for(pill_bg);
+}
+
+static inline uint32_t theme_dialog_opt_sel_fg(uint32_t pill_bg)
+{
+    if (g_inni_theme.loaded && g_inni_theme.has_dialog_opt_sel_text_col)
+        return g_inni_theme.dialog_opt_sel_text_col;
+    return contrast_fg_for(pill_bg);
+}
+
 static void render_now_playing(const struct player_status *st, int ox)
 {
     gfx_set_text_shadow(false);
@@ -2885,17 +2910,17 @@ static void render_now_playing(const struct player_status *st, int ox)
 
         /* 5 translucent info boxes matching Stock MyLauncher Now Playing (toggleable) */
         uint32_t box_col = 0x26FFFFFFU;
-        if (g_np_info_boxes) gfx_fill_rect(tx, 70, tw, 40, box_col);
-        gfx_draw_text_ellipsize(tx + 12, 78, tw - 24, tr->title, 27.0f, UI_FONT_SEMIBOLD, 0xFFFFFFFFU);
+        if (g_np_info_boxes) gfx_fill_rect(tx, 64, tw, 44, box_col);
+        gfx_draw_text_ellipsize(tx + 12, 70, tw - 24, tr->title, 32.0f, UI_FONT_SEMIBOLD, 0xFFFFFFFFU);
 
-        if (g_np_info_boxes) gfx_fill_rect(tx, 118, tw, 38, box_col);
-        gfx_draw_text_ellipsize(tx + 12, 126, tw - 24, tr->artist[0] ? tr->artist : "-", 24.0f, UI_FONT_SEMIBOLD, 0xFFFFFFFFU);
+        if (g_np_info_boxes) gfx_fill_rect(tx, 114, tw, 40, box_col);
+        gfx_draw_text_ellipsize(tx + 12, 120, tw - 24, tr->artist[0] ? tr->artist : "-", 28.0f, UI_FONT_SEMIBOLD, 0xFFFFFFFFU);
 
-        if (g_np_info_boxes) gfx_fill_rect(tx, 164, tw, 38, box_col);
-        gfx_draw_text_ellipsize(tx + 12, 172, tw - 24, tr->album[0] ? tr->album : "-", 24.0f, UI_FONT_SEMIBOLD, 0xFFFFFFFFU);
+        if (g_np_info_boxes) gfx_fill_rect(tx, 160, tw, 40, box_col);
+        gfx_draw_text_ellipsize(tx + 12, 166, tw - 24, tr->album[0] ? tr->album : "-", 27.0f, UI_FONT_SEMIBOLD, 0xFFFFFFFFU);
 
-        if (g_np_info_boxes) gfx_fill_rect(tx, 210, tw, 38, box_col);
-        gfx_draw_text(tx + 12, 218, cnt, 24.0f, UI_FONT_SEMIBOLD, 0xFFFFFFFFU);
+        if (g_np_info_boxes) gfx_fill_rect(tx, 206, tw, 40, box_col);
+        gfx_draw_text(tx + 12, 212, cnt, 27.0f, UI_FONT_SEMIBOLD, 0xFFFFFFFFU);
 
         if (g_np_info_boxes) gfx_fill_rect(tx, 256, tw, 38, box_col);
         int iy = 264;
@@ -2914,7 +2939,7 @@ static void render_now_playing(const struct player_status *st, int ox)
     int by = 326, bh = 10;
     if (now_ms() < g_vol_hud_until_ms) {
         int bx = 66 + ox, bw = UI_W - 132;
-        uint32_t vcol = (st->volume_pct > SAFE_VOL_LIMIT) ? COL_DANGER : COL_ACCENT;
+        uint32_t vcol = COL_ACCENT;
         gfx_draw_icon("volume-1", 24 + ox, by - 6, 22, vcol);
         gfx_fill_round_rect(bx, by, bw, bh, 5, COL_SURFACE_HI);
         int vw = (bw * st->volume_pct) / 100;
@@ -2987,10 +3012,8 @@ static void render_vol_warn_modal(float anim)
     int by = my + mh - bh - 20;
     int bx0 = mx + 20, bx1 = bx0 + bw + 16;
 
-    uint32_t mbg = COL_MODAL_BG;
-    int m_luma = (((mbg >> 16) & 0xFF) * 299 + ((mbg >> 8) & 0xFF) * 587 + (mbg & 0xFF) * 114) / 1000;
-    uint32_t unsel_pill = (m_luma < 128) ? 0x22FFFFFFU : 0x16000000U;
-    uint32_t unsel_text = (m_luma < 128) ? 0xFFE8EEF8U : 0xFF1A1F2BU;
+    uint32_t unsel_pill = 0xFF232B3EU;
+    uint32_t unsel_text = 0xFFF4F6FAU;
 
     gfx_fill_round_rect(bx0, by, bw, bh, bh / 2, g_vol_warn_sel == 0 ? COL_SEL_BG : unsel_pill);
     if (g_vol_warn_sel == 0) gfx_stroke_round_rect(bx0, by, bw, bh, bh / 2, 2, COL_BORDER_HI);
@@ -3140,13 +3163,15 @@ static void render_settings_modals(const struct player_status *st, int kind, flo
         gfx_set_text_shadow(false);
         int mw = 420, mh = 156;
         int mx = (UI_W - mw) / 2, my = (UI_H - mh) / 2 + y_off;
-        gfx_fill_round_rect(mx, my, mw, mh, 34, COL_MODAL_BG);
-        gfx_draw_text(mx + 24, my + 22, TR_ID(STR_BRIGHTNESS), 28.0f, UI_FONT_SEMIBOLD, 0xFFF0F4F8U);
+        uint32_t mbg = theme_dialog_bg();
+        uint32_t mfg = theme_dialog_title_fg(mbg);
+        gfx_fill_round_rect(mx, my, mw, mh, 34, mbg);
+        gfx_draw_text(mx + 24, my + 22, TR_ID(STR_BRIGHTNESS), 28.0f, UI_FONT_SEMIBOLD, mfg);
 
         char vbuf[24];
         snprintf(vbuf, sizeof(vbuf), "%d%%", g_brightness);
         int vw = gfx_text_width(vbuf, 28.0f, UI_FONT_SEMIBOLD);
-        gfx_draw_text(mx + mw - 24 - vw, my + 22, vbuf, 28.0f, UI_FONT_SEMIBOLD, 0xFFF0F4F8U);
+        gfx_draw_text(mx + mw - 24 - vw, my + 22, vbuf, 28.0f, UI_FONT_SEMIBOLD, mfg);
 
         gfx_draw_figma_slider(mx + 24, my + 74, mw - 48, 60, g_slider_anim_ratio, false, false);
     }
@@ -3159,7 +3184,9 @@ static void render_settings_modals(const struct player_status *st, int kind, flo
         int mw = 360, mh = 72 + vis * (row_h + gap) + 12;
         int mx = (UI_W - mw) / 2, my = (UI_H - mh) / 2 + y_off;
 
-        gfx_fill_round_rect(mx, my, mw, mh, 30, COL_MODAL_BG);
+        uint32_t mbg = theme_dialog_bg();
+        uint32_t mfg = theme_dialog_title_fg(mbg);
+        gfx_fill_round_rect(mx, my, mw, mh, 30, mbg);
 
         const char *title = TR_ID(STR_REPEAT);
         if (g_dd_kind == DD_LANG) title = TR_ID(STR_LANGUAGE);
@@ -3167,7 +3194,7 @@ static void render_settings_modals(const struct player_status *st, int kind, flo
         else if (g_dd_kind == DD_TIMEOUT) title = TR_ID(STR_SCREEN_TIMEOUT);
         else if (g_dd_kind == DD_VOL_STEP) title = TR_ID(STR_VOLUME_STEP);
         else if (g_dd_kind == DD_SEEK_STEP) title = TR_ID(STR_SEEK_STEP);
-        gfx_draw_text_ellipsize(mx + 22, my + 18, mw - 44, title, 27.0f, UI_FONT_SEMIBOLD, 0xFFF0F4F8U);
+        gfx_draw_text_ellipsize(mx + 22, my + 18, mw - 44, title, 27.0f, UI_FONT_SEMIBOLD, mfg);
 
         int cur = dd_current_index(g_dd_kind, st);
         int scroll = 0;
@@ -3175,25 +3202,25 @@ static void render_settings_modals(const struct player_status *st, int kind, flo
         if (scroll > n - vis) scroll = n - vis;
         if (scroll < 0) scroll = 0;
 
-        uint32_t mbg = COL_MODAL_BG;
-        int m_luma = (((mbg >> 16) & 0xFF) * 299 + ((mbg >> 8) & 0xFF) * 587 + (mbg & 0xFF) * 114) / 1000;
-        uint32_t unsel_pill = (m_luma < 128) ? 0x22FFFFFFU : 0x16000000U;
-        uint32_t unsel_text = (m_luma < 128) ? 0xFFE8EEF8U : 0xFF1A1F2BU;
+        uint32_t unsel_pill = COL_SURFACE_HI | 0xFF000000U;
+        uint32_t unsel_text = theme_dialog_opt_fg(unsel_pill);
+        uint32_t sel_pill   = COL_SEL_BG | 0xFF000000U;
+        uint32_t sel_text   = theme_dialog_opt_sel_fg(sel_pill);
 
         for (int i = 0; i < vis; i++) {
             int oi = scroll + i;
             int ry = my + 58 + i * (row_h + gap);
             bool sel = (oi == g_dd_sel);
             gfx_fill_round_rect(mx + 16, ry, mw - 32, row_h, row_h / 2,
-                                sel ? 0xFFFFFFFFU : unsel_pill);
+                                sel ? sel_pill : unsel_pill);
             if (sel) gfx_stroke_round_rect(mx + 16, ry, mw - 32, row_h, row_h / 2, 2, COL_BORDER_HI);
             char lbl[48];
             dd_format_option(g_dd_kind, oi, lbl, sizeof(lbl));
             gfx_draw_text_ellipsize(mx + 34, ry + 11, mw - 92, lbl,
-                                    21.5f, UI_FONT_SEMIBOLD, sel ? 0xFF111418U : unsel_text);
+                                    21.5f, UI_FONT_SEMIBOLD, sel ? sel_text : unsel_text);
             if (oi == cur) {
                 gfx_draw_icon("check", mx + mw - 50, ry + 13, 20,
-                              sel ? 0xFF111418U : unsel_text);
+                              sel ? sel_text : unsel_text);
             }
         }
     }
@@ -3212,11 +3239,13 @@ static void render_context_menu(const struct player_status *st, float anim)
     int rh = 44, gap = 4, visible = 6;
     int step = rh + gap;
     int mx = (UI_W - mw) / 2, my = (UI_H - mh) / 2 + y_off;
+    uint32_t mbg = theme_dialog_bg();
+    uint32_t mfg = theme_dialog_title_fg(mbg);
     gfx_reset_clip();
     gfx_set_text_shadow(false);
-    gfx_fill_round_rect(mx, my, mw, mh, 34, COL_MODAL_BG);
+    gfx_fill_round_rect(mx, my, mw, mh, 34, mbg);
 
-    gfx_draw_text_ellipsize(mx + 22, my + 12, mw - 44, tr->title, 29.0f, UI_FONT_SEMIBOLD, 0xFFF0F4F8U);
+    gfx_draw_text_ellipsize(mx + 22, my + 12, mw - 44, tr->title, 29.0f, UI_FONT_SEMIBOLD, mfg);
 
     if (g_ctx_sel < g_ctx_scroll) g_ctx_scroll = g_ctx_sel;
     if (g_ctx_sel >= g_ctx_scroll + visible) g_ctx_scroll = g_ctx_sel - visible + 1;
@@ -3292,18 +3321,18 @@ static void render_context_menu(const struct player_status *st, float anim)
     int ry = my + 48;
     int list_h = visible * step - gap;
     int rw = (n_items > visible) ? (mw - 34) : (mw - 28);
-    uint32_t mbg = COL_MODAL_BG;
-    int m_luma = (((mbg >> 16) & 0xFF) * 299 + ((mbg >> 8) & 0xFF) * 587 + (mbg & 0xFF) * 114) / 1000;
-    uint32_t unsel_pill = (m_luma < 128) ? 0x22FFFFFFU : 0x16000000U;
-    uint32_t unsel_text = (m_luma < 128) ? 0xFFE8EEF8U : 0xFF1A1F2BU;
+    uint32_t unsel_pill = COL_SURFACE_HI | 0xFF000000U;
+    uint32_t unsel_text = theme_dialog_opt_fg(unsel_pill);
+    uint32_t sel_pill   = COL_SEL_BG | 0xFF000000U;
+    uint32_t sel_text   = theme_dialog_opt_sel_fg(sel_pill);
     gfx_set_clip_y(ry, ry + list_h);
     for (int i = 0; i < n_items; i++) {
         int y = ry + (int)roundf(((float)i - g_ctx_scroll_anim) * (float)step);
         if (y + rh <= ry || y >= ry + list_h) continue;
         bool sel = (i == g_ctx_sel);
-        gfx_fill_round_rect(mx + 14, y, rw, rh, sel ? rh / 2 : 18, sel ? 0xFFFFFFFFU : unsel_pill);
+        gfx_fill_round_rect(mx + 14, y, rw, rh, sel ? rh / 2 : 18, sel ? sel_pill : unsel_pill);
         if (sel) gfx_stroke_round_rect(mx + 14, y, rw, rh, rh / 2, 2, COL_BORDER_HI);
-        uint32_t fg = sel ? 0xFF111418U : unsel_text;
+        uint32_t fg = sel ? sel_text : unsel_text;
         gfx_draw_icon(use_ic[i], mx + 26, y + 9, 26, fg);
         gfx_draw_text_ellipsize(mx + 60, y + 9, rw - 46, TR(use_en[i], use_ko[i]),
                                 24.0f, UI_FONT_SEMIBOLD, fg);
@@ -3335,8 +3364,10 @@ static void render_toast(void)
     int px = (UI_W - pw) / 2;
     int slide = y1_a11y_reduce_motion() ? 0 : (int)roundf((1.0f - ease) * 32.0f);
     int py = UI_H - 60 + slide;
-    uint32_t bg = (COL_MODAL_BG & 0x00FFFFFFU) | ((uint32_t)roundf(ease * 245.0f) << 24);
-    uint32_t fg = (COL_TEXT & 0x00FFFFFFU) | ((uint32_t)roundf(ease * 255.0f) << 24);
+    uint32_t tbg = theme_dialog_bg();
+    uint32_t tfg = theme_dialog_title_fg(tbg);
+    uint32_t bg = (tbg & 0x00FFFFFFU) | ((uint32_t)roundf(ease * 245.0f) << 24);
+    uint32_t fg = (tfg & 0x00FFFFFFU) | ((uint32_t)roundf(ease * 255.0f) << 24);
     gfx_fill_round_rect(px, py, pw, 48, 24, bg);
     gfx_draw_text_ellipsize(px + 22, py + 11, pw - 44, g_toast, 27.0f, UI_FONT_SEMIBOLD, fg);
 }
@@ -3632,9 +3663,11 @@ static void render_playlist_picker(float anim)
     int mx = (UI_W - mw) / 2, my = (UI_H - mh) / 2 + y_off;
     gfx_reset_clip();
     gfx_set_text_shadow(false);
-    gfx_fill_round_rect(mx, my, mw, mh, 34, COL_MODAL_BG);
+    uint32_t mbg = theme_dialog_bg();
+    uint32_t mfg = theme_dialog_title_fg(mbg);
+    gfx_fill_round_rect(mx, my, mw, mh, 34, mbg);
     gfx_draw_text_ellipsize(mx + 22, my + 12, mw - 44,
-                            TR_ID(STR_ADD_TO_PLAYLIST), 29.0f, UI_FONT_SEMIBOLD, 0xFFF0F4F8U);
+                            TR_ID(STR_ADD_TO_PLAYLIST), 29.0f, UI_FONT_SEMIBOLD, mfg);
 
     int visible = 5, rh = 44, gap = 4;
     int step = rh + gap;
@@ -3645,17 +3678,17 @@ static void render_playlist_picker(float anim)
     int ry = my + 48;
     int list_h = visible * step - gap;
     int rw = (g_pl_pick_count > visible) ? (mw - 34) : (mw - 28);
-    uint32_t mbg = COL_MODAL_BG;
-    int m_luma = (((mbg >> 16) & 0xFF) * 299 + ((mbg >> 8) & 0xFF) * 587 + (mbg & 0xFF) * 114) / 1000;
-    uint32_t unsel_pill = (m_luma < 128) ? 0x22FFFFFFU : 0x16000000U;
-    uint32_t unsel_text = (m_luma < 128) ? 0xFFE8EEF8U : 0xFF1A1F2BU;
+    uint32_t unsel_pill = COL_SURFACE_HI | 0xFF000000U;
+    uint32_t unsel_text = theme_dialog_opt_fg(unsel_pill);
+    uint32_t sel_pill   = COL_SEL_BG | 0xFF000000U;
+    uint32_t sel_text   = theme_dialog_opt_sel_fg(sel_pill);
     gfx_set_clip_y(ry, ry + list_h);
     for (int i = g_pl_pick_scroll; i < g_pl_pick_count && i < g_pl_pick_scroll + visible; i++) {
         int y = ry + (i - g_pl_pick_scroll) * step;
         bool sel = (i == g_pl_pick_sel);
-        gfx_fill_round_rect(mx + 14, y, rw, rh, sel ? rh / 2 : 18, sel ? 0xFFFFFFFFU : unsel_pill);
+        gfx_fill_round_rect(mx + 14, y, rw, rh, sel ? rh / 2 : 18, sel ? sel_pill : unsel_pill);
         if (sel) gfx_stroke_round_rect(mx + 14, y, rw, rh, rh / 2, 2, COL_BORDER_HI);
-        uint32_t fg = sel ? 0xFF111418U : unsel_text;
+        uint32_t fg = sel ? sel_text : unsel_text;
         gfx_draw_icon("list-music", mx + 26, y + 9, 26, fg);
         gfx_draw_text_ellipsize(mx + 60, y + 9, rw - 46, g_pl_pick_names[i], 27.0f, UI_FONT_SEMIBOLD, fg);
     }
@@ -4456,12 +4489,16 @@ static void handle_short_select(const struct player_status *st)
     } else if (g_screen == SCR_THEMES) {
         if (g_list_sel == 0) {
             g_np_info_boxes = !g_np_info_boxes;
+            save_meui_prefs();
         } else if (g_list_sel == 1) {
             g_menu_blur = !g_menu_blur;
+            save_meui_prefs();
         } else if (g_list_sel == 2) {
             g_cover_tilt_reflect = !g_cover_tilt_reflect;
+            save_meui_prefs();
         } else if (g_list_sel == 3) {
             g_topbar_bg = !g_topbar_bg;
+            save_meui_prefs();
         } else if (g_list_sel >= 4 && (g_list_sel - 4) < g_theme_count) {
             int tidx = g_list_sel - 4;
             const struct inni_theme_entry *te = &g_theme_list[tidx];

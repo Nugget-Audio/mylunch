@@ -233,6 +233,39 @@ void inni_theme_free_assets(struct inni_theme_active *th)
     }
 }
 
+static void add_theme_entry(const char *dirp, const char *fallback_name,
+                            struct inni_theme_entry *out, int *count, int max_count)
+{
+    if (*count >= max_count) return;
+    char cfgp[300];
+    snprintf(cfgp, sizeof(cfgp), "%s/config.json", dirp);
+    if (!file_exists_path(cfgp)) return;
+    for (int i = 0; i < *count; i++) {
+        if (strcmp(out[i].dir_path, dirp) == 0) return;
+    }
+
+    struct inni_theme_entry *e = &out[*count];
+    memset(e, 0, sizeof(*e));
+    snprintf(e->name, sizeof(e->name), "%s", fallback_name);
+    snprintf(e->dir_path, sizeof(e->dir_path), "%s", dirp);
+
+    size_t len = 0;
+    char *json = read_entire_file(cfgp, &len);
+    if (json) {
+        const char *ts = json, *te = json + len;
+        const char *is = NULL, *ie = NULL;
+        if (json_find_object(ts, te, "theme_info", &is, &ie)) {
+            char title[96] = "", author[64] = "";
+            if (json_get_string(is, ie, "title", title, sizeof(title)))
+                snprintf(e->name, sizeof(e->name), "%s", title);
+            if (json_get_string(is, ie, "author", author, sizeof(author)))
+                snprintf(e->author, sizeof(e->author), "%s", author);
+        }
+        free(json);
+    }
+    (*count)++;
+}
+
 static void scan_dir_into(const char *root, struct inni_theme_entry *out, int *count, int max_count)
 {
     DIR *d = opendir(root);
@@ -243,28 +276,22 @@ static void scan_dir_into(const char *root, struct inni_theme_entry *out, int *c
         char dirp[256], cfgp[300];
         snprintf(dirp, sizeof(dirp), "%s/%s", root, de->d_name);
         snprintf(cfgp, sizeof(cfgp), "%s/config.json", dirp);
-        if (!file_exists_path(cfgp)) continue;
-
-        struct inni_theme_entry *e = &out[*count];
-        memset(e, 0, sizeof(*e));
-        snprintf(e->name, sizeof(e->name), "%s", de->d_name);
-        snprintf(e->dir_path, sizeof(e->dir_path), "%s", dirp);
-
-        size_t len = 0;
-        char *json = read_entire_file(cfgp, &len);
-        if (json) {
-            const char *ts = json, *te = json + len;
-            const char *is = NULL, *ie = NULL;
-            if (json_find_object(ts, te, "theme_info", &is, &ie)) {
-                char title[96] = "", author[64] = "";
-                if (json_get_string(is, ie, "title", title, sizeof(title)))
-                    snprintf(e->name, sizeof(e->name), "%s", title);
-                if (json_get_string(is, ie, "author", author, sizeof(author)))
-                    snprintf(e->author, sizeof(e->author), "%s", author);
+        if (file_exists_path(cfgp)) {
+            add_theme_entry(dirp, de->d_name, out, count, max_count);
+        } else {
+            /* Also scan one level deeper for zipped wrapper folders */
+            DIR *sub = opendir(dirp);
+            if (sub) {
+                struct dirent *sde;
+                while ((sde = readdir(sub)) != NULL && *count < max_count) {
+                    if (sde->d_name[0] == '.') continue;
+                    char sdirp[300];
+                    snprintf(sdirp, sizeof(sdirp), "%s/%s", dirp, sde->d_name);
+                    add_theme_entry(sdirp, sde->d_name, out, count, max_count);
+                }
+                closedir(sub);
             }
-            free(json);
         }
-        (*count)++;
     }
     closedir(d);
 }
@@ -277,6 +304,8 @@ int inni_theme_scan(struct inni_theme_entry *out, int max_count)
     scan_dir_into("/mnt/sdcard/.mylunch/InnioasisTheme", out, &count, max_count);
     scan_dir_into("/mnt/sdcard/.mylunch/themes", out, &count, max_count);
     scan_dir_into("/mnt/sdcard/Themes", out, &count, max_count);
+    scan_dir_into("/mnt/sdcard/themes", out, &count, max_count);
+    scan_dir_into("/mnt/sdcard/InnioasisTheme", out, &count, max_count);
     scan_dir_into("./InnioasisTheme", out, &count, max_count);
     return count;
 }
@@ -400,6 +429,10 @@ bool inni_theme_load(const char *theme_dir, struct inni_theme_active *out)
     if (json_find_object(json, jend, "statusConfig", &s, &e)) {
         if (json_get_string(s, e, "statusBarColor", val, sizeof(val)))
             out->has_status_bg_col = parse_hex_color(val, &out->status_bg_col);
+        if (json_get_string(s, e, "statusBarTextColor", val, sizeof(val)) ||
+            json_get_string(s, e, "titleColor", val, sizeof(val)) ||
+            json_get_string(s, e, "textColor", val, sizeof(val)))
+            out->has_status_text_col = parse_hex_color(val, &out->status_text_col);
         if (json_get_string(s, e, "playing", val, sizeof(val)))
             load_theme_asset_img(theme_dir, val, &out->st_playing);
         if (json_get_string(s, e, "pause", val, sizeof(val)))
