@@ -60,7 +60,8 @@ enum screen_id {
     SCR_THEMES,
     SCR_VOICE_REC,
     SCR_BOOKS,
-    SCR_BOOK_READ
+    SCR_BOOK_READ,
+    SCR_GENRES
 };
 
 static int  g_lang = 0;
@@ -1551,6 +1552,19 @@ static void format_mmss(uint32_t ms, char *buf, size_t len)
     snprintf(buf, len, "%u:%02u", sec / 60, sec % 60);
 }
 
+static void open_genre_tracks(const char *genre_name)
+{
+    snprintf(g_filter_title, sizeof(g_filter_title), "%s", genre_name);
+    reset_filter_list();
+    for (int i = 0; i < g_db.track_count; i++) {
+        const char *g = (g_db.tracks[i].genre && g_db.tracks[i].genre[0])
+                            ? g_db.tracks[i].genre
+                            : "Unknown Genre";
+        if (strcasecmp(g, genre_name) == 0) push_filter_index(i);
+    }
+    push_screen(SCR_FILTERED_SONGS);
+}
+
 static void open_audiobooks(void)
 {
     snprintf(g_filter_title, sizeof(g_filter_title), "%s",
@@ -2126,8 +2140,9 @@ static int current_list_count(void)
         return st.queue_len;
     }
     if (g_screen == SCR_SETTINGS) return NUM_SETTINGS_ITEMS;
-    if (g_screen == SCR_MUSIC_MENU) return 7;
+    if (g_screen == SCR_MUSIC_MENU) return 8;
     if (g_screen == SCR_BOOKS) return g_book_count;
+    if (g_screen == SCR_GENRES) return g_genre_count;
     if (g_screen == SCR_THEMES) return g_theme_count + 4;
     if (g_screen == SCR_ADVANCED_SETTINGS) return NUM_ADVANCED_ITEMS;
     if (g_screen == SCR_HOLD_SETTINGS) return 2;
@@ -2156,6 +2171,7 @@ static void render_list_screen(const struct player_status *st, int ox)
     else if (g_screen == SCR_SETTINGS) { hdr = TR_ID(STR_SETTINGS); ico = "settings"; }
     else if (g_screen == SCR_MUSIC_MENU) { hdr = TR("Music", "음악"); ico = "music"; }
     else if (g_screen == SCR_BOOKS) { hdr = (g_lang == 2) ? "电子书" : TR("Books", "전자책"); ico = "book-open"; }
+    else if (g_screen == SCR_GENRES) { hdr = (g_lang == 2) ? "流派" : TR("Genres", "장르"); ico = "music"; }
     else if (g_screen == SCR_THEMES)   { hdr = TR("Themes", "테마"); ico = "images"; }
     else if (g_screen == SCR_ADVANCED_SETTINGS) { hdr = TR_ID(STR_ADVANCED); ico = "sliders"; }
     else if (g_screen == SCR_HOLD_SETTINGS) { hdr = TR("Hold Mode", "홀드 모드"); ico = "lock"; }
@@ -2404,14 +2420,14 @@ static void render_list_screen(const struct player_status *st, int ox)
             else if (we->is_dir)
                 gfx_draw_icon("chevron-right", x + w - 36, y + 22, 24, COL_TEXT);
         } else if (g_screen == SCR_MUSIC_MENU) {
-            static const char * const m_en[7] = {
-                "All songs", "Playlists", "Artists", "Albums", "Cover Flow", "Ratings", "Search"
+            static const char * const m_en[8] = {
+                "All songs", "Playlists", "Artists", "Albums", "Genres", "Cover Flow", "Ratings", "Search"
             };
-            static const char * const m_ko[7] = {
-                "모든 노래", "재생목록", "가수별", "앨범별", "커버 플로우", "별점", "검색"
+            static const char * const m_ko[8] = {
+                "모든 노래", "재생목록", "가수별", "앨범별", "장르", "커버 플로우", "별점", "검색"
             };
-            static const char * const m_zh[7] = {
-                "所有歌曲", "播放列表", "艺术家", "专辑", "封面流", "评分", "搜索"
+            static const char * const m_zh[8] = {
+                "所有歌曲", "播放列表", "艺术家", "专辑", "流派", "封面流", "评分", "搜索"
             };
             uint32_t fg = sel ? COL_SEL_TEXT : COL_TEXT;
             const char *mlbl = (g_lang == 2) ? m_zh[idx] : TR(m_en[idx], m_ko[idx]);
@@ -2426,6 +2442,13 @@ static void render_list_screen(const struct player_status *st, int ox)
             gfx_set_marquee_active(sel);
             gfx_draw_text_ellipsize(x + 44, y + 10, w - 64, g_books[idx].name,
                                     22.0f, sel ? UI_FONT_SEMIBOLD : UI_FONT_REGULAR, fg);
+            gfx_set_marquee_active(false);
+        } else if (g_screen == SCR_GENRES) {
+            uint32_t fg = sel ? COL_SEL_TEXT : COL_TEXT;
+            gfx_draw_icon("music", x + 12, y + 10, 24, fg);
+            gfx_set_marquee_active(sel);
+            gfx_draw_text_ellipsize(x + 44, y + 3, w - 64, g_genres[idx].name,
+                                    34.0f, sel ? UI_FONT_SEMIBOLD : UI_FONT_REGULAR, fg);
             gfx_set_marquee_active(false);
         } else if (g_screen == SCR_THEMES) {
             uint32_t fg = sel ? COL_SEL_TEXT : COL_TEXT;
@@ -4469,9 +4492,10 @@ static void handle_short_select(const struct player_status *st)
         else if (g_list_sel == 1) push_screen(SCR_PLAYLISTS);
         else if (g_list_sel == 2) push_screen(SCR_ARTISTS);
         else if (g_list_sel == 3) push_screen(SCR_ALBUMS);
-        else if (g_list_sel == 4) push_screen(SCR_COVERFLOW);
-        else if (g_list_sel == 5) push_screen(SCR_FAV_RATINGS);
-        else if (g_list_sel == 6) {
+        else if (g_list_sel == 4) { genres_rebuild(&g_db); push_screen(SCR_GENRES); }
+        else if (g_list_sel == 5) push_screen(SCR_COVERFLOW);
+        else if (g_list_sel == 6) push_screen(SCR_FAV_RATINGS);
+        else if (g_list_sel == 7) {
             struct y1_kbd_config kcfg;
             y1_kbd_get(&kcfg);
             g_search_len = 0; g_search_cursor = 0; g_search_buf[0] = '\0';
@@ -4486,6 +4510,9 @@ static void handle_short_select(const struct player_status *st)
     } else if (g_screen == SCR_BOOKS) {
         if (book_open(g_list_sel, 42))
             push_screen(SCR_BOOK_READ);
+    } else if (g_screen == SCR_GENRES) {
+        if (g_list_sel >= 0 && g_list_sel < g_genre_count)
+            open_genre_tracks(g_genres[g_list_sel].name);
     } else if (g_screen == SCR_THEMES) {
         if (g_list_sel == 0) {
             g_np_info_boxes = !g_np_info_boxes;
