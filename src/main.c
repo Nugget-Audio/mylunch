@@ -2063,14 +2063,30 @@ static void render_coverflow(const struct player_status *st, int ox)
 
         int alb_idx = cf_album_at(idx);
         int ti = g_db.albums[alb_idx].first_track_idx;
-        const struct art_bitmap *art = (ti >= 0 && ti < g_db.track_count)
-            ? album_art_get_for_track(&g_db.tracks[ti]) : NULL;
+        bool cf_fast = (fabsf((float)g_list_sel - g_list_scroll_anim) > 5.0f) ||
+                       ((now_ms() - g_last_activity_ms) < 180ULL && fabsf((float)g_list_sel - g_list_scroll_anim) > 0.6f);
+        const struct art_bitmap *art = NULL;
+        if (ti >= 0 && ti < g_db.track_count) {
+            art = cf_fast ? album_art_get_cached_for_track(&g_db.tracks[ti])
+                          : album_art_get_for_track(&g_db.tracks[ti]);
+        }
         if (art) {
             gfx_blit_rgb565_coverflow(dx, dy, cw, ch, art->rgb565, art->w, art->h, tilt, darken);
         } else {
-            gfx_fill_round_rect(dx, dy, cw, ch, 8, COL_SURFACE);
-            if (cw >= 80)
-                gfx_draw_icon("disc-3", dx + (cw - 48) / 2, dy + (ch - 48) / 2, 48, COL_TEXT_DIM);
+            static uint16_t s_cf_ph[64 * 64];
+            static bool s_cf_ph_init = false;
+            if (!s_cf_ph_init) {
+                for (int py = 0; py < 64; py++) {
+                    int v = 232 - (py * 30) / 63;
+                    uint16_t c = (uint16_t)(((v >> 3) << 11) | ((v >> 2) << 5) | (v >> 3));
+                    for (int px = 0; px < 64; px++) {
+                        bool edge = (px == 0 || px == 63 || py == 0 || py == 63);
+                        s_cf_ph[py * 64 + px] = edge ? 0xBDF7U : c;
+                    }
+                }
+                s_cf_ph_init = true;
+            }
+            gfx_blit_rgb565_coverflow(dx, dy, cw, ch, s_cf_ph, 64, 64, tilt, darken);
         }
     }
     gfx_reset_clip();
@@ -5029,6 +5045,10 @@ static void handle_non_select_button(uint32_t btn, int ev_value)
                 }
             }
             g_list_sel = next_idx;
+            if (g_screen == SCR_COVERFLOW) {
+                g_list_scroll = g_list_sel;
+                g_list_scroll_anim = (float)g_list_sel;
+            }
             if (!g_abc_label[0])
                 meui_abc_bucket(list_item_sort_name(g_list_sel), g_abc_label, sizeof(g_abc_label));
         } else {

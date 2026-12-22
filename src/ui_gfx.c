@@ -608,6 +608,8 @@ void gfx_blit_rgb565_tilt_reflect(int dx, int dy, int dw, int dh, const uint16_t
     }
 }
 
+static inline void blend_pixel(int x, int y, uint32_t col, uint8_t alpha);
+
 void gfx_blit_rgb565_coverflow(int dx, int dy, int dw, int dh,
                                const uint16_t *rgb565, int sw, int sh,
                                float tilt, int darken_pct)
@@ -638,15 +640,35 @@ void gfx_blit_rgb565_coverflow(int dx, int dy, int dw, int dh,
         if (sx >= sw) sx = sw - 1;
         const uint16_t *src_col = rgb565 + sx;
 
-        int inset = 0;
+        int inset_fp = 0;
         if (taper > 0) {
-            if (tilt < 0.0f) inset = (col * taper) / dw;
-            else             inset = ((dw - 1 - col) * taper) / dw;
+            if (tilt < 0.0f) inset_fp = (col * taper * 256) / dw;
+            else             inset_fp = ((dw - 1 - col) * taper * 256) / dw;
         }
+        int inset = inset_fp >> 8;
+        uint8_t aa_frac = (uint8_t)(255 - (inset_fp & 0xFF));
         int col_top = dy + inset;
         int col_bot = dy + dh - inset;
         int col_h = col_bot - col_top;
         if (col_h <= 1) continue;
+
+        /* Sub-pixel edge antialiasing on slanted top & bottom edges */
+        if (taper > 0 && aa_frac > 0) {
+            uint32_t top_c = g_rgb565_lut[src_col[0]];
+            uint32_t bot_c = g_rgb565_lut[src_col[(sh - 1) * sw]];
+            if (bright < 255U) {
+                top_c = (((((top_c >> 16) & 0xFFU) * bright) >> 8) << 16) |
+                        (((((top_c >> 8)  & 0xFFU) * bright) >> 8) << 8)  |
+                        (((( top_c        & 0xFFU) * bright) >> 8));
+                bot_c = (((((bot_c >> 16) & 0xFFU) * bright) >> 8) << 16) |
+                        (((((bot_c >> 8)  & 0xFFU) * bright) >> 8) << 8)  |
+                        (((( bot_c        & 0xFFU) * bright) >> 8));
+            }
+            if (col_top - 1 >= g_clip_y0 && col_top - 1 < g_clip_y1)
+                blend_pixel(x, col_top - 1, top_c & 0x00FFFFFFU, aa_frac);
+            if (col_bot >= g_clip_y0 && col_bot < g_clip_y1)
+                blend_pixel(x, col_bot, bot_c & 0x00FFFFFFU, aa_frac);
+        }
 
         uint32_t sy_step = ((uint32_t)sh << 16) / (uint32_t)col_h;
         int y0 = col_top < g_clip_y0 ? g_clip_y0 : col_top;
