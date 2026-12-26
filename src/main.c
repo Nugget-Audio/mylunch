@@ -549,6 +549,14 @@ static float    g_modal_anim = 0.0f;
 static int      g_last_modal_kind = 0; /* 1=ctx, 2=pl_pick, 3=vol_warn, 4=slider, 5=dd */
 static float    g_slider_anim_ratio = 0.0f;
 
+static inline float anim_damp(float rate_60hz, float dt_sec)
+{
+    float steps = dt_sec * 60.0f;
+    if (steps <= 0.0f) return 0.0f;
+    if (steps > 4.0f) steps = 4.0f;
+    return 1.0f - powf(1.0f - rate_60hz, steps);
+}
+
 static uint64_t now_ms(void)
 {
     struct timespec ts;
@@ -5674,14 +5682,15 @@ int main(void)
         if (!g_screen_off || (y1_bt_a2dp_is_streaming() && (st.playing || player_is_rx_active())))
             update_cpu_power_state(ui_burst, y1_bt_a2dp_is_streaming());
 
-        static uint64_t last_render_dur_ms = 0;
+        static uint64_t last_frame_start_ms = 0;
         int wait_ms;
         if (g_screen == SCR_VIDEO_PLAY && video_player_is_active()) {
             struct video_playback_status vs;
             video_player_get_status(&vs);
             if (vs.playing && !vs.eof) {
                 g_last_activity_ms = tnow;
-                wait_ms = 16;
+                uint64_t since_f = (last_frame_start_ms > 0 && tnow >= last_frame_start_ms) ? (tnow - last_frame_start_ms) : 16;
+                wait_ms = (since_f < 12) ? (int)(12 - since_f) : 0;
                 dirty = true;
             } else {
                 wait_ms = 500;
@@ -5690,10 +5699,16 @@ int main(void)
             wait_ms = 25;
         else if (g_screen_off)
             wait_ms = (st.playing || player_is_rx_active() || y1_fm_is_powered()) ? 1000 : 5000;
-        else if (dirty || anim_pending)
-            wait_ms = (last_render_dur_ms < 15) ? (16 - (int)last_render_dur_ms) : 1;
-        else if (home_art_anim)
-            wait_ms = (last_render_dur_ms < 199) ? (200 - (int)last_render_dur_ms) : 1;
+        else if (dirty)
+            wait_ms = 0;
+        else if (anim_pending) {
+            uint64_t since_f = (last_frame_start_ms > 0 && tnow >= last_frame_start_ms) ? (tnow - last_frame_start_ms) : 16;
+            wait_ms = (since_f < 12) ? (int)(12 - since_f) : 0;
+        }
+        else if (home_art_anim) {
+            uint64_t since_f = (last_frame_start_ms > 0 && tnow >= last_frame_start_ms) ? (tnow - last_frame_start_ms) : 200;
+            wait_ms = (since_f < 199) ? (int)(199 - since_f) : 0;
+        }
         else if (st.playing && g_screen == SCR_NOW_PLAYING && g_show_lyrics && g_lyrics.count > 0)
             wait_ms = 50;
         else if (st.playing && g_screen == SCR_NOW_PLAYING)
@@ -6011,6 +6026,17 @@ int main(void)
         }
 
         /* 4. Advance smooth scroll, 0.4s pill corner-radius morph & screen transition animations */
+        tnow = now_ms();
+        static uint64_t s_anim_prev_ms = 0;
+        float dt_sec = 0.016667f;
+        if (s_anim_prev_ms > 0 && tnow >= s_anim_prev_ms) {
+            uint64_t dms = tnow - s_anim_prev_ms;
+            if (dms == 0) dt_sec = 0.001f;
+            else if (dms > 50) dt_sec = 0.050f;
+            else dt_sec = (float)dms * 0.001f;
+        }
+        s_anim_prev_ms = tnow;
+
         bool animating = false;
         /* Always update toggle switches & pills so controls visually respond in Reduce Motion */
         if (item_pill_update_all(tnow)) animating = true;
@@ -6023,59 +6049,64 @@ int main(void)
             g_list_scroll_anim = (float)g_list_scroll;
             g_ctx_scroll_anim = (float)g_ctx_scroll;
         } else {
+            float k_trans  = anim_damp(0.24f, dt_sec);
+            float k_scroll = anim_damp(0.28f, dt_sec);
+            float k_blur   = anim_damp(0.22f, dt_sec);
+            float k_modal  = anim_damp(0.26f, dt_sec);
+            float k_slider = anim_damp(0.32f, dt_sec);
             if (home_art_anim) {
                 update_art_pan(tnow);
                 animating = true;
             }
             if (fabsf(g_trans_x) > 0.5f) {
-                g_trans_x *= 0.62f;
+                g_trans_x *= (1.0f - k_trans);
                 if (fabsf(g_trans_x) < 1.0f) g_trans_x = 0.0f;
                 animating = true;
             }
             float hdiff = (float)g_home_scroll - g_home_scroll_anim;
             if (fabsf(hdiff) > 0.015f) {
-                g_home_scroll_anim += hdiff * 0.38f;
+                g_home_scroll_anim += hdiff * k_scroll;
                 animating = true;
             } else {
                 g_home_scroll_anim = (float)g_home_scroll;
             }
             float bdiff = target_blur - g_bg_blur_anim;
             if (fabsf(bdiff) > 0.02f) {
-                g_bg_blur_anim += bdiff * 0.30f;
+                g_bg_blur_anim += bdiff * k_blur;
                 animating = true;
             } else {
                 g_bg_blur_anim = target_blur;
             }
             float ldiff = (float)g_list_scroll - g_list_scroll_anim;
             if (fabsf(ldiff) > 0.015f) {
-                g_list_scroll_anim += ldiff * 0.38f;
+                g_list_scroll_anim += ldiff * k_scroll;
                 animating = true;
             } else {
                 g_list_scroll_anim = (float)g_list_scroll;
             }
             float cdiff = (float)g_ctx_scroll - g_ctx_scroll_anim;
             if (g_ctx_open && fabsf(cdiff) > 0.015f) {
-                g_ctx_scroll_anim += cdiff * 0.38f;
+                g_ctx_scroll_anim += cdiff * k_scroll;
                 animating = true;
             } else {
                 g_ctx_scroll_anim = (float)g_ctx_scroll;
             }
             float mdiff = modal_target - g_modal_anim;
             if (fabsf(mdiff) > 0.02f) {
-                g_modal_anim += mdiff * 0.35f;
+                g_modal_anim += mdiff * k_modal;
                 animating = true;
             } else {
                 g_modal_anim = modal_target;
             }
             float sdiff = slider_target - g_slider_anim_ratio;
             if (fabsf(sdiff) > 0.008f) {
-                g_slider_anim_ratio += sdiff * 0.42f;
+                g_slider_anim_ratio += sdiff * k_slider;
                 animating = true;
             } else {
                 g_slider_anim_ratio = slider_target;
             }
             if (g_screen == SCR_SEARCH && g_search_anim < 0.99f) {
-                g_search_anim += (1.0f - g_search_anim) * 0.35f;
+                g_search_anim += (1.0f - g_search_anim) * k_modal;
                 if (g_search_anim > 0.985f) g_search_anim = 1.0f;
                 animating = true;
             }
@@ -6157,13 +6188,10 @@ int main(void)
         }
 
         if (dirty || animating) {
-            uint64_t rf0 = now_ms();
+            last_frame_start_ms = now_ms();
             player_get_status(&st);
             render_current_frame(&st);
-            last_render_dur_ms = now_ms() - rf0;
             dirty = false;
-        } else {
-            last_render_dur_ms = 0;
         }
     }
 
