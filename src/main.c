@@ -973,8 +973,10 @@ static const char *list_item_sort_name(int idx)
 {
     if (g_screen == SCR_SONGS) {
         if (idx == 0) return TR_ID(STR_SHUFFLE);
-        if (idx - 1 >= 0 && idx - 1 < g_db.track_count)
+        if (idx - 1 >= 0 && idx - 1 < g_db.track_count) {
+            if (g_db.tracks[idx - 1].is_compilation) return "Various Artists";
             return g_db.tracks[idx - 1].artist[0] ? g_db.tracks[idx - 1].artist : g_db.tracks[idx - 1].title;
+        }
     }
     if (g_screen == SCR_FILTERED_SONGS) {
         if (idx == 0) return TR_ID(STR_SHUFFLE);
@@ -2088,8 +2090,11 @@ static void render_home(const struct player_status *st, int ox)
 /* =========================================================================
  * Cover Flow (Basic 3x2 Album Art Grid)
  * ========================================================================= */
+static bool g_cf_art_pending = false;
+
 static void render_coverflow(const struct player_status *st, int ox)
 {
+    g_cf_art_pending = false;
     draw_header(TR_ID(STR_COVER_FLOW), "layout-grid", st);
 
     if (g_db.album_count == 0) {
@@ -2107,7 +2112,28 @@ static void render_coverflow(const struct player_status *st, int ox)
     if (center_i < 0) center_i = 0;
     if (center_i >= g_db.album_count) center_i = g_db.album_count - 1;
 
-    /* Painter's order: draw far side covers first, center cover last on top */
+    /* Painter's order: draw far side covers first, center cover last on top.
+     * While scrolling, use cached art only; when settled, decode at most 1 uncached
+     * cover per frame (center-out) so Cover Flow never stalls clickwheel input. */
+    bool cf_fast = (fabsf((float)g_list_sel - g_list_scroll_anim) > 0.25f) ||
+                   ((now_ms() - g_last_activity_ms) < 220ULL);
+    static const int load_order[9] = { 0, -1, 1, -2, 2, -3, 3, -4, 4 };
+    bool decoded_one = false;
+    for (int k = 0; k < 9; k++) {
+        int idx = center_i + load_order[k];
+        if (idx < 0 || idx >= g_db.album_count) continue;
+        int ti = g_db.albums[cf_album_at(idx)].first_track_idx;
+        if (ti < 0 || ti >= g_db.track_count) continue;
+        if (!album_art_is_cached_for_track(&g_db.tracks[ti])) {
+            if (!cf_fast && !decoded_one) {
+                (void)album_art_get_for_track(&g_db.tracks[ti]);
+                decoded_one = true;
+            } else {
+                g_cf_art_pending = true;
+            }
+        }
+    }
+
     static const int draw_order[9] = { -4, 4, -3, 3, -2, 2, -1, 1, 0 };
     gfx_set_clip_y(44, UI_H);
     for (int k = 0; k < 9; k++) {
@@ -2135,12 +2161,9 @@ static void render_coverflow(const struct player_status *st, int ox)
 
         int alb_idx = cf_album_at(idx);
         int ti = g_db.albums[alb_idx].first_track_idx;
-        bool cf_fast = (fabsf((float)g_list_sel - g_list_scroll_anim) > 5.0f) ||
-                       ((now_ms() - g_last_activity_ms) < 180ULL && fabsf((float)g_list_sel - g_list_scroll_anim) > 0.6f);
         const struct art_bitmap *art = NULL;
         if (ti >= 0 && ti < g_db.track_count) {
-            art = cf_fast ? album_art_get_cached_for_track(&g_db.tracks[ti])
-                          : album_art_get_for_track(&g_db.tracks[ti]);
+            art = album_art_get_cached_for_track(&g_db.tracks[ti]);
         }
         if (art) {
             gfx_blit_rgb565_coverflow(dx, dy, cw, ch, art->rgb565, art->w, art->h, tilt, darken);
@@ -5164,18 +5187,18 @@ static void handle_non_select_button(uint32_t btn, int ev_value)
         static int s_abc_div = 0;
         static uint64_t s_abc_ignore_until_ms = 0;
         if (!g_abc_active || !same_dir) s_abc_div = 0;
-        int abc_thresh = 16;
+        int abc_thresh = 12;
         if (screen_is_abc_sortable(g_screen) && total >= 20 &&
             (g_abc_active ||
              (smooth ? fast_by_velocity : g_scroll_fast_streak >= abc_thresh))) {
             bool was_active = g_abc_active;
             g_abc_active = true;
-            g_abc_until_ms = tnow + 500;
+            g_abc_until_ms = tnow + 800;
             if (!was_active) {
                 /* On activation: show current letter and ignore leftover activation spin inputs */
                 meui_abc_bucket(list_item_sort_name(g_list_sel), g_abc_label, sizeof(g_abc_label));
                 s_abc_div = 0;
-                s_abc_ignore_until_ms = tnow + 180;
+                s_abc_ignore_until_ms = tnow + 80;
                 y1_wheel_pads_flush_pending();
                 return;
             }
@@ -5687,6 +5710,7 @@ int main(void)
                              fabsf(g_list_scroll_anim - (float)g_list_scroll) > 0.02f ||
                              fabsf(g_modal_anim - modal_target) > 0.02f ||
                              (g_slider_open && fabsf(g_slider_anim_ratio - slider_target) > 0.01f) ||
+                             (g_screen == SCR_COVERFLOW && g_cf_art_pending && (tnow - g_last_activity_ms) >= 220ULL) ||
                              (g_screen == SCR_SEARCH && g_search_anim < 0.99f) ||
                              toast_anim_active() ||
                              (g_ctx_open && fabsf(g_ctx_scroll_anim - (float)g_ctx_scroll) > 0.02f) ||
@@ -5730,6 +5754,11 @@ int main(void)
         else
             wait_ms = 1000;
 
+        if (!g_screen_off && g_screen == SCR_COVERFLOW && g_cf_art_pending &&
+            tnow >= g_last_activity_ms && (tnow - g_last_activity_ms) < 220ULL) {
+            int rem = (int)(220ULL - (tnow - g_last_activity_ms)) + 5;
+            if (rem < wait_ms) wait_ms = rem;
+        }
         if (!g_screen_off && g_abc_active && g_abc_until_ms > tnow) {
             int rem = (int)(g_abc_until_ms - tnow);
             if (rem < wait_ms) wait_ms = rem;
@@ -6005,10 +6034,10 @@ int main(void)
         if (g_screen_off)
             continue;
 
-        /* Keep ABC badge visible while finger is on pad; clear 0.5s after release */
+        /* Keep ABC badge visible while finger is on pad; clear 0.8s after release */
         if (g_abc_active) {
             if (y1_wheel_pads_is_enabled() && y1_wheel_pads_read_mask() > 0) {
-                g_abc_until_ms = tnow + 500;
+                g_abc_until_ms = tnow + 800;
             } else if (tnow >= g_abc_until_ms) {
                 g_abc_active = false;
                 dirty = true;
@@ -6068,6 +6097,7 @@ int main(void)
         if (item_pill_update_all(tnow)) animating = true;
         if (sw_anim_update_all(tnow)) animating = true;
         if (g_screen == SCR_BT_NEW && y1_bt_is_scanning()) animating = true;
+        if (g_screen == SCR_COVERFLOW && g_cf_art_pending && (tnow - g_last_activity_ms) >= 220ULL) animating = true;
         if (y1_a11y_reduce_motion()) {
             g_trans_x = 0.0f;
             g_home_scroll_anim = (float)g_home_scroll;
